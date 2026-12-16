@@ -33,7 +33,7 @@ $tenSite = 'DSVHVN AI'
 $binding = 'http/127.0.0.1:8090:'
 $thuAi = Join-Path $goc 'ai'
 $pythonMay = 'C:\Program Files\Python314\python.exe'
-$repoAi = 'Nho2708/AI_Cultural_Heritage-'
+$repoAi = 'Nho2708/AI_Cultural_Heritage_VN'
 $thuRunner = 'C:\actions-runner\ai'
 $appcmd = Join-Path $env:windir 'System32\inetsrv\appcmd.exe'
 

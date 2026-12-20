@@ -22,7 +22,7 @@ Các loại khối (`type`) và kích thước (`size`):
 Chất liệu (`mat`): "plain", "stone", "brick", "courtyard", "roofTile", "water", "wood", "gold", "grass".
 - Chỉ dùng màu hex 6 ký tự dạng `#rrggbb`.
 - Đặt `layer: "toggle"` cho nền sân/hồ/cổng phụ để người xem có thể ẩn/hiện khi soi cận công trình chính.
-- Giữ mô hình cân đối, các khối xếp khít lên nhau (không lơ lửng vô lý), chọn 15–32 khối tiêu biểu nhất.
+- Giữ mô hình cân đối, các khối xếp khít lên nhau (không lơ lửng vô lý), chọn 10–22 khối tiêu biểu nhất (ngắn gọn để phản hồi nhanh).
 - `title`: tên tiếng Việt ngắn gọn, rõ nét cho mô hình.
 - `detailLabel`: nhãn tiếng Việt cho nút góc nhìn cận cảnh (vd: "Cận cảnh tháp Cửu Phẩm", "Cận cảnh cổng vòm").
 - `skyColor`: màu nền trời dịu nhẹ (vd: "#eef2f0", "#f4ede2", "#eaf1f5").

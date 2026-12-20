@@ -9,11 +9,13 @@ from ..giong_doc.dong_co import GiongDocKhongSan, KhongCoChuDoc
 from ..recommender.rank import rank_related
 from ..schemas.heritage import SummarizeRequest, SummarizeResponse, TranslateRequest, TranslateResponse
 from ..schemas.lesson import ComposeRequest, ComposeResponse, RewriteSectionRequest, RewriteSectionResponse
+from ..schemas.model3d import Generate3dRequest, Generate3dResponse
 from ..schemas.questions import QuestionsRequest, QuestionsResponse
 from ..schemas.recommend import RankRequest, RankResponse
 from ..schemas.tts import TtsRequest
 from ..services.heritage import summarize_heritage, translate_heritage
 from ..services.lesson import compose_lesson, rewrite_section
+from ..services.model3d import generate_3d_scene
 from ..services.questions import generate_questions
 
 router = APIRouter()
@@ -52,6 +54,11 @@ async def summarize_heritage_endpoint(body: SummarizeRequest, request: Request) 
 @router.post("/v1/translate-heritage", response_model=TranslateResponse, tags=["ai"])
 async def translate_heritage_endpoint(body: TranslateRequest, request: Request) -> TranslateResponse:
     return await translate_heritage(body, request.app.state.llm, request.app.state.settings)
+
+
+@router.post("/v1/generate-3d-scene", response_model=Generate3dResponse, tags=["ai"])
+async def generate_3d_scene_endpoint(body: Generate3dRequest, request: Request) -> Generate3dResponse:
+    return await generate_3d_scene(body, request.app.state.llm, request.app.state.settings)
 
 
 @router.post("/v1/rank-related", response_model=RankResponse, tags=["recommend"])

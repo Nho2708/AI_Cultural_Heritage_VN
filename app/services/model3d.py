@@ -18,7 +18,7 @@ _VALID_TYPES = {"box", "cylinder", "cone", "sphere", "torus", "arch", "roof"}
 _VALID_MATS = {"plain", "stone", "brick", "courtyard", "roofTile", "water", "wood", "gold", "grass"}
 
 
-def _clamp(value: float | int, low: float, high: float) -> float:
+def _clamp(value: float, low: float, high: float) -> float:
     return round(max(low, min(high, float(value))), 3)
 
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -57,6 +57,7 @@ async def run_validated(
     budget_seconds: float,
     validate: Callable[[Any], Outcome],
     finalize: Callable[[], Any | None] | None = None,
+    images: Sequence[tuple[str, str]] = (),
 ) -> RunResult:
     deadline = time.monotonic() + budget_seconds
     usage = TokenUsage()
@@ -71,15 +72,18 @@ async def run_validated(
         timeout = max(1.0, min(llm_timeout, remaining))
         started = time.perf_counter()
         try:
-            result = await llm.complete_json(
-                api=api,
-                system=system,
-                user=user(problems) if callable(user) else with_feedback(user, problems),
-                schema=schema,
-                effort=effort,
-                max_tokens=tokens,
-                timeout=timeout,
-            )
+            kwargs: dict[str, Any] = {
+                "api": api,
+                "system": system,
+                "user": user(problems) if callable(user) else with_feedback(user, problems),
+                "schema": schema,
+                "effort": effort,
+                "max_tokens": tokens,
+                "timeout": timeout,
+            }
+            if images:
+                kwargs["images"] = images
+            result = await llm.complete_json(**kwargs)
         except ModelUnavailable:
             # Lần gọi lại hỏng (quá giờ, quá tải) mà lần trước đã có phần dùng được thì trả phần đó thay vì báo lỗi.
             fallback = finalize() if attempt > 1 and finalize is not None else None

@@ -29,7 +29,7 @@ Chất liệu (`mat`): "plain", "stone", "brick", "courtyard", "roofTile", "wate
 """
 
 
-def build_user_prompt(req: Generate3dRequest) -> str:
+def build_user_prompt(req: Generate3dRequest, *, has_attached_image: bool = False) -> str:
     lines = [
         f"Tên di sản: {req.heritage_name.strip()}",
     ]
@@ -37,8 +37,11 @@ def build_user_prompt(req: Generate3dRequest) -> str:
         lines.append(f"Loại hình: {req.heritage_type.strip()}")
     if req.short_description:
         lines.append(f"Mô tả ngắn: {req.short_description.strip()[:600]}")
-    if req.image_url:
-        lines.append(f"Đường dẫn ảnh tham khảo (gợi ý ngữ cảnh): {req.image_url.strip()}")
+    if has_attached_image:
+        lines.append(
+            "HÃY QUAN SÁT KỸ ẢNH ĐÍNH KÈM: bám sát hình dáng tổng thể, số tầng, kiểu mái (vuông/bát giác/cong), "
+            "cửa vòm, màu sắc chủ đạo (tường, mái, cột, mặt nước/sân) và tỷ lệ kiến trúc thực tế của di sản trong ảnh."
+        )
     if req.user_prompt:
         lines.append(f"Yêu cầu chi tiết từ quản trị viên: {req.user_prompt.strip()[:500]}")
     lines.append(f"Số khối tối đa: {min(req.max_parts, 35)}. Hãy trả về JSON đúng lược đồ.")

@@ -47,24 +47,26 @@ async def _fetch_image_inline(image_url: str | None) -> tuple[str, str] | None:
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         return None
     try:
-        async with httpx.AsyncClient(follow_redirects=True, timeout=_IMAGE_TIMEOUT_SECONDS) as client:
-            async with client.stream("GET", url) as response:
-                if response.status_code != 200:
+        async with (
+            httpx.AsyncClient(follow_redirects=True, timeout=_IMAGE_TIMEOUT_SECONDS) as client,
+            client.stream("GET", url) as response,
+        ):
+            if response.status_code != 200:
+                return None
+            mime = (response.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+            if mime not in _ALLOWED_IMAGE_TYPES:
+                return None
+            chunks: list[bytes] = []
+            total = 0
+            async for chunk in response.aiter_bytes():
+                total += len(chunk)
+                if total > _MAX_IMAGE_BYTES:
                     return None
-                mime = (response.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
-                if mime not in _ALLOWED_IMAGE_TYPES:
-                    return None
-                chunks: list[bytes] = []
-                total = 0
-                async for chunk in response.aiter_bytes():
-                    total += len(chunk)
-                    if total > _MAX_IMAGE_BYTES:
-                        return None
-                    chunks.append(chunk)
-                raw = b"".join(chunks)
-                if not raw:
-                    return None
-                return mime, base64.b64encode(raw).decode("ascii")
+                chunks.append(chunk)
+            raw = b"".join(chunks)
+            if not raw:
+                return None
+            return mime, base64.b64encode(raw).decode("ascii")
     except httpx.HTTPError as exc:
         log.warning("Không tải được ảnh tham khảo để dựng 3D: %s", exc)
         return None

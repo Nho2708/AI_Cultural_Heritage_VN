@@ -1,21 +1,31 @@
-"""Dịch vụ sinh cấu hình JSON mô hình 3D Three.js (custom-scene) bằng mô hình AI."""
+"""Dịch vụ sinh cấu hình JSON mô hình 3D Three.js (custom-scene) bằng Gemini Vision."""
 from __future__ import annotations
 
+import base64
 import json
+import logging
 import re
+from urllib.parse import urlparse
+
+import httpx
 
 from ..config import Settings
 from ..errors import InvalidInput
 from ..llm.client import Llm
-from ..llm.runner import run_validated
+from ..llm.runner import Outcome, run_validated
 from ..prompts import model3d as prompts
 from ..schemas.common import Usage
 from ..schemas.model3d import Generate3dRequest, Generate3dResponse
+
+log = logging.getLogger("ai.model3d")
 
 API_GENERATE_3D = "generate-3d-scene"
 _HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 _VALID_TYPES = {"box", "cylinder", "cone", "sphere", "torus", "arch", "roof"}
 _VALID_MATS = {"plain", "stone", "brick", "courtyard", "roofTile", "water", "wood", "gold", "grass"}
+_ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
+_MAX_IMAGE_BYTES = 4 * 1024 * 1024
+_IMAGE_TIMEOUT_SECONDS = 8.0
 
 
 def _clamp(value: float, low: float, high: float) -> float:
@@ -28,12 +38,46 @@ def _clean_hex(value: object, fallback: str) -> str:
     return fallback
 
 
-def _validate_scene(data: dict, req: Generate3dRequest) -> tuple[dict | None, list[str]]:
+async def _fetch_image_inline(image_url: str | None) -> tuple[str, str] | None:
+    """Tải ảnh đại diện di sản (http/https, tối đa 4 MB) để gửi inlineData cho Gemini Vision. Lỗi mạng thì bỏ qua an toàn."""
+    if not image_url:
+        return None
+    url = image_url.strip()
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return None
+    try:
+        async with (
+            httpx.AsyncClient(follow_redirects=True, timeout=_IMAGE_TIMEOUT_SECONDS) as client,
+            client.stream("GET", url) as response,
+        ):
+            if response.status_code != 200:
+                return None
+            mime = (response.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+            if mime not in _ALLOWED_IMAGE_TYPES:
+                return None
+            chunks: list[bytes] = []
+            total = 0
+            async for chunk in response.aiter_bytes():
+                total += len(chunk)
+                if total > _MAX_IMAGE_BYTES:
+                    return None
+                chunks.append(chunk)
+            raw = b"".join(chunks)
+            if not raw:
+                return None
+            return mime, base64.b64encode(raw).decode("ascii")
+    except httpx.HTTPError as exc:
+        log.warning("Không tải được ảnh tham khảo để dựng 3D: %s", exc)
+        return None
+
+
+def _validate_scene(data: object, req: Generate3dRequest) -> Outcome:
     if not isinstance(data, dict):
-        return None, ["Kết quả không phải đối tượng JSON."]
+        return Outcome(problems=["Kết quả không phải đối tượng JSON."])
     raw_parts = data.get("parts")
     if not isinstance(raw_parts, list) or len(raw_parts) < 4:
-        return None, ["Danh sách `parts` phải có ít nhất 4 khối hình học."]
+        return Outcome(problems=["Danh sách `parts` phải có ít nhất 4 khối hình học."])
 
     clean_parts: list[dict] = []
     for item in raw_parts[: min(req.max_parts, 35)]:
@@ -68,7 +112,7 @@ def _validate_scene(data: dict, req: Generate3dRequest) -> tuple[dict | None, li
             continue
 
     if len(clean_parts) < 4:
-        return None, ["Không đủ khối hình học hợp lệ sau khi kiểm tra."]
+        return Outcome(problems=["Không đủ khối hình học hợp lệ sau khi kiểm tra."])
 
     def _clean_cam(cam: object, default_pos: list[float], default_target: list[float]) -> dict:
         if isinstance(cam, dict):
@@ -101,24 +145,28 @@ def _validate_scene(data: dict, req: Generate3dRequest) -> tuple[dict | None, li
             "parts": clean_parts,
         },
     }
-    return scene_obj, []
+    return Outcome(value=scene_obj, done=True)
 
 
 async def generate_3d_scene(req: Generate3dRequest, llm: Llm, settings: Settings) -> Generate3dResponse:
     if not req.heritage_name.strip():
         raise InvalidInput("missing_heritage_name", "Thiếu tên di sản để dựng mô hình 3D.")
 
+    inline_image = await _fetch_image_inline(req.image_url)
+    images = [inline_image] if inline_image else ()
+
     result = await run_validated(
         llm,
         api=API_GENERATE_3D,
         system=prompts.SYSTEM_PROMPT,
-        user=prompts.build_user_prompt(req),
+        user=prompts.build_user_prompt(req, has_attached_image=bool(inline_image)),
         schema=prompts.scene_schema(),
         effort="low",
         max_tokens=4000,
         llm_timeout=settings.ai_llm_timeout_seconds,
         budget_seconds=settings.ai_budget_seconds,
         validate=lambda data: _validate_scene(data, req),
+        images=images,
     )
     scene_obj: dict = result.value
     return Generate3dResponse(

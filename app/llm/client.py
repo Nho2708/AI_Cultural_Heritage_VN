@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -64,6 +65,7 @@ class Llm(Protocol):
         effort: str,
         max_tokens: int,
         timeout: float,
+        images: Sequence[tuple[str, str]] = (),
     ) -> LlmResult: ...
 
 
@@ -111,6 +113,7 @@ class AnthropicLlm:
         effort: str,
         max_tokens: int,
         timeout: float,
+        images: Sequence[tuple[str, str]] = (),
     ) -> LlmResult:
         if self._client is None:
             raise ModelUnavailable(503, "llm_not_configured", "Dịch vụ AI chưa được cấu hình khóa mô hình.")

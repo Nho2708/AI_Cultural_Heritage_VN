@@ -83,6 +83,7 @@ class GeminiLlm:
         effort: str,
         max_tokens: int,
         timeout: float,
+        images: Sequence[tuple[str, str]] = (),
     ) -> LlmResult:
         if not self._key:
             raise ModelUnavailable(503, "llm_not_configured", "Dịch vụ AI chưa được cấu hình khóa mô hình.")
@@ -99,7 +100,7 @@ class GeminiLlm:
                 response = await self._http.post(
                     f"{BASE_URL}/models/{model}:generateContent",
                     headers={"x-goog-api-key": self._key, "Content-Type": "application/json"},
-                    json=self._payload(system, user, schema, effort, max_tokens),
+                    json=self._payload(system, user, schema, effort, max_tokens, images),
                     timeout=timeout,
                 )
             except httpx.TimeoutException as exc:
@@ -176,7 +177,9 @@ class GeminiLlm:
         now = self._clock()
         return [m for m in self._models if self._resting.get(m, 0.0) <= now]
 
-    def _payload(self, system: str, user: str, schema: dict, effort: str, max_tokens: int) -> dict[str, Any]:
+    def _payload(
+        self, system: str, user: str, schema: dict, effort: str, max_tokens: int, images: Sequence[tuple[str, str]] = ()
+    ) -> dict[str, Any]:
         config: dict[str, Any] = {"responseMimeType": "application/json", "maxOutputTokens": max_tokens}
         if self.structured:
             config["responseJsonSchema"] = schema
@@ -187,9 +190,12 @@ class GeminiLlm:
             )
         if self._thinking:
             config["thinkingConfig"] = {"thinkingLevel": self._thinking_override or effort}
+        user_parts: list[dict[str, Any]] = [{"text": user}]
+        for mime_type, data_b64 in images:
+            user_parts.append({"inlineData": {"mimeType": mime_type, "data": data_b64}})
         return {
             "systemInstruction": {"parts": [{"text": system}]},
-            "contents": [{"role": "user", "parts": [{"text": user}]}],
+            "contents": [{"role": "user", "parts": user_parts}],
             "generationConfig": config,
         }
 

@@ -162,9 +162,9 @@ async def generate_3d_scene(req: Generate3dRequest, llm: Llm, settings: Settings
         user=prompts.build_user_prompt(req, has_attached_image=bool(inline_image)),
         schema=prompts.scene_schema(),
         effort="low",
-        max_tokens=3000,
-        llm_timeout=settings.ai_heritage_llm_timeout_seconds,
-        budget_seconds=settings.ai_heritage_budget_seconds,
+        max_tokens=4000,
+        llm_timeout=140.0,
+        budget_seconds=155.0,
         validate=lambda data: _validate_scene(data, req),
         images=images,
     )

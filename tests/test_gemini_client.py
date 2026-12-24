@@ -193,11 +193,56 @@ async def test_all_models_exhausted_is_503_rate_limited_without_calling_again():
     assert again.value.code == "llm_rate_limited" and len(fake.requests) == 2  # không gọi lại mô hình đang nghỉ
 
 
-async def test_timeout_does_not_try_other_models():
+def read_timeout(request: httpx.Request) -> float:
+    return request.extensions["timeout"]["read"]
+
+
+def model_of(request: httpx.Request) -> str:
+    return request.url.path.rsplit("/", 1)[-1].split(":")[0]
+
+
+async def test_timeout_moves_to_the_next_model_and_leaves_it_time():
+    fake = FakeGemini(httpx.ReadTimeout("chậm"), reply({"a": 1}, model="gemini-3.5-flash-lite"))
+    result = await call(fake.llm(fallback_models=["gemini-3.5-flash-lite"]))
+    assert result.data == {"a": 1} and [model_of(r) for r in fake.requests] == ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+    first, second = (read_timeout(r) for r in fake.requests)
+    assert first == pytest.approx(18.0)  # 60% của 30 giây vì sau nó còn mô hình khác
+    assert 25.0 < second <= 30.0  # mô hình cuối được chờ phần còn lại
+
+
+async def test_timeout_on_every_model_is_504_after_trying_each_once():
     fake = FakeGemini(httpx.ReadTimeout("chậm"))
     with pytest.raises(ModelUnavailable) as info:
-        await call(fake.llm(fallback_models=["gemini-3.5-flash"]))
-    assert info.value.code == "llm_timeout" and len(fake.requests) == 1  # thời gian của yêu cầu đã hết
+        await call(fake.llm(fallback_models=["gemini-3.5-flash", "gemini-3.5-flash-lite"]))
+    assert info.value.code == "llm_timeout" and len(fake.requests) == 3
+
+
+async def test_single_model_waits_the_whole_timeout():
+    fake = FakeGemini(httpx.ReadTimeout("chậm"))
+    with pytest.raises(ModelUnavailable) as info:
+        await call(fake.llm())
+    assert (info.value.status, info.value.code, len(fake.requests)) == (504, "llm_timeout", 1)
+    assert 29.0 < read_timeout(fake.requests[0]) <= 30.0
+
+
+async def test_timed_out_model_rests_and_later_requests_skip_it():
+    clock = Clock()
+    fake = FakeGemini(httpx.ReadTimeout("chậm"), reply({"a": 1}))
+    llm = GeminiLlm(KEY, "gemini-3.8-flash", fallback_models=["gemini-3.5-flash"], clock=clock,
+                    http=httpx.AsyncClient(transport=httpx.MockTransport(fake.handler)))
+    await call(llm)
+    await call(llm)
+    assert [model_of(r) for r in fake.requests] == ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash"]
+    clock.now += 61
+    await call(llm)
+    assert model_of(fake.requests[-1]) == "gemini-3.8-flash"
+
+
+async def test_no_fallback_when_too_little_time_is_left():
+    fake = FakeGemini(httpx.ReadTimeout("chậm"), reply({"a": 1}))
+    with pytest.raises(ModelUnavailable) as info:
+        await call(fake.llm(fallback_models=["gemini-3.5-flash"]), timeout=4.0)
+    assert info.value.code == "llm_timeout" and len(fake.requests) == 1  # yêu cầu chỉ có 4 giây: không đủ 5 giây cho mô hình kế tiếp
 
 
 async def test_schema_rejection_falls_back_to_plain_json_in_the_prompt():

@@ -7,6 +7,10 @@ thinkingConfig.thinkingLevel; token suy nghĩ tính vào maxOutputTokens. Khóa 
 Bản miễn phí giới hạn số lượt theo TỪNG mô hình (vd 20 lượt mỗi ngày cho gemini-3.8-flash) và hay báo quá tải. Vì vậy bộ gọi giữ một
 danh sách mô hình: mô hình nào báo 429 (hết hạn mức) hoặc 503 (quá tải) hoặc 404 (không còn dùng được) thì cho nghỉ một thời gian và
 gọi ngay mô hình kế tiếp trong cùng yêu cầu. Hết mô hình dùng được thì trả 503 để backend tự gọi lại.
+
+Mô hình treo (không trả lời trong thời gian chờ) cũng được cho nghỉ và nhường mô hình kế tiếp, miễn là thời gian chờ của yêu cầu còn đủ.
+Để còn thời gian cho mô hình sau, mô hình chưa phải cuối danh sách chỉ được chờ một phần thời gian của yêu cầu (`ATTEMPT_SHARE`);
+mô hình cuối được chờ hết phần còn lại.
 """
 from __future__ import annotations
 
@@ -33,6 +37,11 @@ _REFUSED_FINISH = {"SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "S
 REST_RATE_LIMITED = 60.0
 REST_OVERLOADED = 30.0
 REST_NOT_FOUND = 3600.0
+REST_TIMED_OUT = 60.0
+
+# Phần thời gian chờ của yêu cầu dành cho một mô hình khi sau nó còn mô hình khác; dưới MIN_FALLBACK_SECONDS thì không gọi mô hình kế tiếp nữa.
+ATTEMPT_SHARE = 0.6
+MIN_FALLBACK_SECONDS = 5.0
 
 
 def _usage_of(body: dict) -> TokenUsage:
@@ -88,6 +97,7 @@ class GeminiLlm:
         if not self._key:
             raise ModelUnavailable(503, "llm_not_configured", "Dịch vụ AI chưa được cấu hình khóa mô hình.")
         started = time.perf_counter()
+        deadline = time.monotonic() + timeout
         queue = self._available()
         if not queue:
             raise ModelUnavailable(503, "llm_rate_limited", "Mọi mô hình Gemini đang hết hạn mức hoặc quá tải; thử lại sau.")
@@ -96,15 +106,23 @@ class GeminiLlm:
         reconfigured = 0  # số lần đổi cách gửi (bỏ lược đồ, bỏ mức suy nghĩ) cho cùng mô hình
         while queue and body is None:
             model = queue[0]
+            remaining = max(0.1, deadline - time.monotonic())
+            attempt_timeout = min(remaining, max(MIN_FALLBACK_SECONDS, timeout * ATTEMPT_SHARE)) if len(queue) > 1 else remaining
             try:
                 response = await self._http.post(
                     f"{BASE_URL}/models/{model}:generateContent",
                     headers={"x-goog-api-key": self._key, "Content-Type": "application/json"},
                     json=self._payload(system, user, schema, effort, max_tokens, images),
-                    timeout=timeout,
+                    timeout=attempt_timeout,
                 )
             except httpx.TimeoutException as exc:
                 self._log_failure(api, started, "timeout", model)
+                self._resting[model] = self._clock() + REST_TIMED_OUT
+                queue.pop(0)
+                if queue and deadline - time.monotonic() >= MIN_FALLBACK_SECONDS:
+                    log.warning("Chuyển sang mô hình Gemini kế tiếp", extra={"api": api, "model": queue[0], "result": "timeout"})
+                    reconfigured = 0
+                    continue
                 raise ModelUnavailable(504, "llm_timeout", "Mô hình không trả lời kịp thời gian chờ.") from exc
             except httpx.TransportError as exc:
                 self._log_failure(api, started, "connection", model)
